@@ -119,6 +119,15 @@ object GameInput {
     private var hoverX = 0f
     private var hoverY = 0f
 
+    /** True once the cursor has a position. It starts at the centre of the screen. */
+    private var cursorPlaced = false
+
+    /** Set when the long press fired for the current finger, so lifting that finger does not also click. */
+    private var longPressFired = false
+
+    /** The owner of the left button held by the on-screen Click button. */
+    private val CLICK = Any()
+
     private val longPressRunnable = Runnable { onLongPress() }
 
     /** Clears per-game input state from any thread. Runs on the main thread, which owns this state. */
@@ -151,7 +160,13 @@ object GameInput {
     fun setWindowSize(width: Int, height: Int) {
         windowWidth = width
         windowHeight = height
+        if (!cursorPlaced && width > 0 && height > 0) {
+            cursorPlaced = true
+            cursorX = width / 2.0
+            cursorY = height / 2.0
+        }
         clampCursor()
+        sendPosition()
     }
 
     /**
@@ -185,6 +200,7 @@ object GameInput {
     fun releaseHeld() {
         mainHandler.removeCallbacks(longPressRunnable)
         HeldInputs.releaseOwner(FINGER)
+        HeldInputs.releaseOwner(CLICK)
         leftHeld = false
         rightHeld = false
         primaryId = NO_POINTER
@@ -199,6 +215,11 @@ object GameInput {
         ignoreUntilUp = false
         primaryId = NO_POINTER
         secondaryId = NO_POINTER
+    }
+
+    /** Presses or lets go of the left button for the on-screen Click button. It acts at the cursor. Main thread only. */
+    fun setClickHeld(down: Boolean) {
+        HeldInputs.setButton(CLICK, BUTTON_LEFT, down)
     }
 
     /** Handles one camera finger, as [TouchRouter] routes it. Main thread only. */
@@ -302,14 +323,17 @@ object GameInput {
             lastPrimaryX = x
             lastPrimaryY = y
             primaryMoved = false
+            longPressFired = false
             if (primaryIsMouse) {
                 // A mouse's primary button arrives through generic motion events, so the touch path
                 // only positions the cursor here.
                 if (!grabbed) moveCursor(x, y)
                 return
             }
-            if (!grabbed && !touchpadMode()) moveCursor(x, y)
-            press(BUTTON_LEFT)
+            val cursor = cursorControl()
+            if (!grabbed && !touchpadMode() && !cursor) moveCursor(x, y)
+            // With the visible cursor, a finger that lifts without moving clicks where the cursor is (see pointerUp).
+            if (!cursor) press(BUTTON_LEFT)
             if (!gesturesDisabled()) {
                 mainHandler.postDelayed(longPressRunnable, LONG_PRESS_MS)
             }
@@ -354,7 +378,7 @@ object GameInput {
             mainHandler.removeCallbacks(longPressRunnable)
         }
         // A mouse moves the cursor absolutely unless the cursor is grabbed. A finger is relative in touchpad mode too.
-        val relative = if (primaryIsMouse) grabbed else (grabbed || touchpadMode())
+        val relative = if (primaryIsMouse) grabbed else (grabbed || touchpadMode() || cursorControl())
         if (relative) addRelative((x - lastPrimaryX).toDouble(), (y - lastPrimaryY).toDouble())
         else moveCursor(x, y)
         lastPrimaryX = x
@@ -376,6 +400,14 @@ object GameInput {
         primaryId = NO_POINTER
         if (ignoreUntilUp) return
         if (primaryIsMouse) return
+        if (cursorControl()) {
+            // A tap that did not move and did not long-press clicks where the cursor is. The arrow does not jump.
+            if (!primaryMoved && !longPressFired) {
+                press(BUTTON_LEFT)
+                press(BUTTON_LEFT, pressed = false)
+            }
+            return
+        }
         if (!grabbed && !touchpadMode()) moveCursor(x, y)
         if (leftHeld) press(BUTTON_LEFT, pressed = false)
     }
@@ -415,6 +447,7 @@ object GameInput {
     private fun onLongPress() {
         if (primaryId == NO_POINTER || primaryMoved || secondaryId != NO_POINTER || ignoreUntilUp) return
         if (primaryIsMouse || gesturesDisabled()) return
+        longPressFired = true
         // Left stays held, so a long press while mining does not stop the mining.
         press(BUTTON_RIGHT)
         press(BUTTON_RIGHT, pressed = false)
@@ -458,10 +491,15 @@ object GameInput {
     }
 
     private fun clampCursor() {
-        if (windowWidth <= 0 || windowHeight <= 0) return
-        cursorX = cursorX.coerceIn(0.0, (windowWidth - 1).toDouble())
-        cursorY = cursorY.coerceIn(0.0, (windowHeight - 1).toDouble())
+        if (windowWidth > 0 && windowHeight > 0) {
+            cursorX = cursorX.coerceIn(0.0, (windowWidth - 1).toDouble())
+            cursorY = cursorY.coerceIn(0.0, (windowHeight - 1).toDouble())
+        }
+        VirtualCursor.publish(cursorX, cursorY)
     }
+
+    /** True when the finger moves the drawn cursor: Minecraft is in a menu and the cursor is shown. */
+    private fun cursorControl(): Boolean = !grabbed && VirtualCursor.visible.value
 
     private fun touchpadMode(): Boolean = GameInputSettings.touchpadMode
     private fun gesturesDisabled(): Boolean = GameInputSettings.gesturesDisabled

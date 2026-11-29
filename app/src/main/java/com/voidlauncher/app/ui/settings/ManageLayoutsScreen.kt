@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import com.voidlauncher.app.data.launch.TouchControls
 import com.voidlauncher.app.data.launch.TouchLayoutFormatException
 import com.voidlauncher.app.data.launch.TouchLayoutJson
+import com.voidlauncher.app.ui.game.InGameLayoutEditor
 import java.io.IOException
 
 /**
@@ -42,6 +43,17 @@ import java.io.IOException
  */
 @Composable
 fun ManageLayoutsScreen(onDone: () -> Unit) {
+    var editing by remember { mutableStateOf(false) }
+    if (editing) {
+        InGameLayoutEditor(onExit = { editing = false })
+    } else {
+        LayoutList(onDone = onDone, onEdit = { editing = true })
+    }
+}
+
+/** The list of layouts. [onEdit] opens the editor for the layout in use, which works without a running game. */
+@Composable
+private fun LayoutList(onDone: () -> Unit, onEdit: () -> Unit) {
     val context = LocalContext.current
     val names by TouchControls.names.collectAsState()
     val active by TouchControls.activeName.collectAsState()
@@ -98,7 +110,7 @@ fun ManageLayoutsScreen(onDone: () -> Unit) {
             color = colors.onSurface,
         )
         Text(
-            text = "The layout in use is the one the game shows. Open the game's menu and choose Edit Control Layout to change it.",
+            text = "The layout in use is the one the game shows. Edit it here, or from the game's menu while playing.",
             style = MaterialTheme.typography.bodySmall,
             color = colors.onSurfaceVariant,
         )
@@ -114,6 +126,9 @@ fun ManageLayoutsScreen(onDone: () -> Unit) {
             }
             OutlinedButton(onClick = { importLauncher.launch(arrayOf("application/json", "text/*")) }) {
                 Text("Import")
+            }
+            OutlinedButton(onClick = onEdit) {
+                Text("Edit layout in use")
             }
         }
         message?.let { text ->

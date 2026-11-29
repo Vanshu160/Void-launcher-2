@@ -89,6 +89,7 @@ fun GameSurfaceOverlay() {
                 managing -> ManageLayoutsScreen(onDone = { managing = false })
                 else -> {
                     TouchControlsOverlay()
+                    VirtualCursorOverlay()
                     GameControls(
                         onEditLayout = { editing = true },
                         onReplaceLayout = { managing = true },
@@ -156,6 +157,8 @@ private fun BoxScope.GameControls(
     val context = LocalContext.current
     var confirmQuit by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
+
+    CursorControls()
 
     IconButton(
         onClick = { menuOpen = true },

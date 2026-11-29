@@ -91,4 +91,8 @@
 - [ ] Tested on a phone: joystick feel, multi-touch, slide-over, toggles
 - [ ] Tested on a phone: Minecraft accepts synthetic key and button events from each binding
 - [ ] Tested on a phone: layouts survive an app restart and screen rotation
-- [ ] Not yet built: keyboard (IME) button, GUI toggle, virtual mouse, mouse passthrough
+- [ ] Not yet built: keyboard (IME) button, GUI toggle, mouse passthrough
+- [x] Visible cursor in menus, turned on and off by the Cursor button; tap clicks at the cursor, drag moves it
+- [x] Click button clicks at the cursor and holds the left button while pressed
+- [x] Control layout can be edited from Void's Settings without launching the game
+- [ ] Tested on a phone: the cursor follows the finger, taps land on menu buttons, and the Click button drags items
