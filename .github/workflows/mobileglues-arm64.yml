@@ -98,7 +98,7 @@ jobs:
             echo '```'
             cat "$OUT/SHA256SUMS.txt"
             echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Collect licence and notice files
         run: |
