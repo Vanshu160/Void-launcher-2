@@ -1,0 +1,133 @@
+name: MobileGlues ARM64 experiment
+
+# Isolated experiment. It builds MobileGlues from a pinned upstream commit into libmobileglues.so for arm64-v8a only.
+# It does not touch the app, the NG-GL4ES build, or the launch path. It runs only on its own branch or by hand.
+on:
+  workflow_dispatch:
+  push:
+    branches: [experiment/mobileglues]
+
+permissions:
+  contents: read
+
+env:
+  MG_REPO: https://github.com/MobileGL-Dev/MobileGlues.git
+  # Upstream commit 97558a6 (LGPL-2.1). Submodule commits come from this commit's tree.
+  MG_COMMIT: 97558a69157b033b890958b1e49258c5b51a80c6
+  NDK_VERSION: 27.3.13750724
+  ANDROID_PLATFORM: android-26
+
+jobs:
+  build-arm64:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build
+
+      - name: Fetch MobileGlues at the pinned commit
+        run: |
+          set -euo pipefail
+          git init -q mobileglues
+          cd mobileglues
+          git remote add origin "$MG_REPO"
+          git fetch -q --depth 1 origin "$MG_COMMIT"
+          git checkout -q --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$MG_COMMIT"
+          # Only the submodules the arm64 build compiles. Perfetto is used only when PROFILING is on, and it is off.
+          git submodule update --init --depth 1 -- \
+            MobileGlues-cpp/3rdparty/glslang \
+            MobileGlues-cpp/3rdparty/SPIRV-Cross \
+            MobileGlues-cpp/3rdparty/xxhash \
+            MobileGlues-cpp/include/ska
+          git submodule status
+
+      - name: Install NDK ${{ env.NDK_VERSION }}
+        run: |
+          set -euo pipefail
+          NDK_DIR="$ANDROID_HOME/ndk/$NDK_VERSION"
+          if [ ! -d "$NDK_DIR" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION" > /dev/null
+          fi
+          test -f "$NDK_DIR/build/cmake/android.toolchain.cmake"
+          echo "NDK_DIR=$NDK_DIR" >> "$GITHUB_ENV"
+          echo "NDK found at $NDK_DIR"
+
+      - name: Configure and build libmobileglues.so (arm64-v8a)
+        run: |
+          set -euo pipefail
+          cd mobileglues
+          cmake -S MobileGlues-cpp -B build-arm64 -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$NDK_DIR/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a \
+            -DANDROID_PLATFORM="$ANDROID_PLATFORM" \
+            -DCMAKE_BUILD_TYPE=Release \
+            2>&1 | tee "$GITHUB_WORKSPACE/build-configure.log"
+          cmake --build build-arm64 --parallel 2>&1 | tee "$GITHUB_WORKSPACE/build-compile.log"
+
+      - name: Verify the library and record its details
+        run: |
+          set -euo pipefail
+          cd mobileglues
+          SO="$(find build-arm64 -name libmobileglues.so -print -quit)"
+          test -n "$SO"
+          LLVM="$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          OUT="$GITHUB_WORKSPACE/out"
+          mkdir -p "$OUT/notices"
+          cp "$SO" "$OUT/libmobileglues.so"
+          "$LLVM/llvm-strip" --strip-unneeded -o "$OUT/libmobileglues-stripped.so" "$SO"
+          # Architecture must be AArch64 (ARM64) only.
+          MACHINE="$("$LLVM/llvm-readelf" -h "$SO" | sed -n 's/^ *Machine: *//p')"
+          echo "$MACHINE" | grep -q "AArch64"
+          NEEDED="$("$LLVM/llvm-readelf" -d "$SO" | sed -n 's/.*Shared library: \[\(.*\)\]/\1/p' | paste -sd ' ' -)"
+          sha256sum "$OUT/libmobileglues.so" "$OUT/libmobileglues-stripped.so" | tee "$OUT/SHA256SUMS.txt"
+          RAW_SIZE="$(stat -c %s "$OUT/libmobileglues.so")"
+          STRIP_SIZE="$(stat -c %s "$OUT/libmobileglues-stripped.so")"
+          {
+            echo "## MobileGlues arm64-v8a build"
+            echo ""
+            echo "- Upstream: $MG_REPO at \`$MG_COMMIT\`"
+            echo "- NDK: $NDK_VERSION, platform $ANDROID_PLATFORM, ABI arm64-v8a"
+            echo "- Machine: $MACHINE"
+            echo "- Size, unstripped: $RAW_SIZE bytes"
+            echo "- Size, stripped: $STRIP_SIZE bytes"
+            echo "- Needed libraries: $NEEDED"
+            echo ""
+            echo '```'
+            cat "$OUT/SHA256SUMS.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Collect licence and notice files
+        run: |
+          set -uo pipefail
+          cd mobileglues
+          OUT="$GITHUB_WORKSPACE/out/notices"
+          cp LICENSE "$OUT/MobileGlues-LICENSE.txt"
+          for pair in \
+            "MobileGlues-cpp/3rdparty/glslang:glslang" \
+            "MobileGlues-cpp/3rdparty/SPIRV-Cross:SPIRV-Cross" \
+            "MobileGlues-cpp/3rdparty/xxhash:xxhash" \
+            "MobileGlues-cpp/include/ska:ska"; do
+            dir="${pair%%:*}"; name="${pair##*:}"
+            found="$(find "$dir" -maxdepth 1 -iname 'LICEN*' -print -quit)"
+            if [ -n "$found" ]; then
+              cp "$found" "$OUT/$name-LICENSE.txt"
+            else
+              echo "WARNING: no licence file found in $dir" | tee -a "$GITHUB_STEP_SUMMARY"
+            fi
+          done
+          ls -la "$OUT"
+
+      - name: Upload build log, library and notices
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: libmobileglues-arm64-v8a
+          path: |
+            out/
+            build-configure.log
+            build-compile.log
+          if-no-files-found: warn
