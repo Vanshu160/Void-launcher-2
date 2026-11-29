@@ -100,7 +100,7 @@ fun SettingsScreen(viewModel: SettingsViewModel) {
                         )
                         SettingSlider(
                             title = "Resolution scale",
-                            description = "Lower values run faster on weaker phones. Saved, not applied yet.",
+                            description = "Lower values run faster on weaker phones. Applies the next time the game starts.",
                             value = state.resolutionScale,
                             range = 0.5f..1f,
                             valueText = "${(state.resolutionScale * 100).roundToInt()}%",

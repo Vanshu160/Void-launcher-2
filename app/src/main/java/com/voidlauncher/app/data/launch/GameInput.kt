@@ -85,6 +85,10 @@ object GameInput {
     // Main thread only.
     private var windowWidth = 0
     private var windowHeight = 0
+
+    // The game view, in view pixels. Touch coordinates arrive in these and are converted to window pixels.
+    private var viewWidth = 0
+    private var viewHeight = 0
     private var cursorX = 0.0
     private var cursorY = 0.0
     private var grabbed = false
@@ -156,7 +160,19 @@ object GameInput {
         inWorldState.value = false
     }
 
-    /** Called on the main thread when the game surface size is known. */
+    /** Called on the main thread with the game view's size in view pixels. */
+    fun setViewSize(width: Int, height: Int) {
+        viewWidth = width
+        viewHeight = height
+    }
+
+    /** Converts a view x coordinate to window pixels, so a touch lands on the same spot at any resolution scale. */
+    private fun toWindowX(x: Float): Float = if (viewWidth > 0) x * windowWidth / viewWidth else x
+
+    /** Converts a view y coordinate to window pixels. */
+    private fun toWindowY(y: Float): Float = if (viewHeight > 0) y * windowHeight / viewHeight else y
+
+    /** Called on the main thread when the game surface size is known. Window pixels, which GLFW reports. */
     fun setWindowSize(width: Int, height: Int) {
         windowWidth = width
         windowHeight = height
@@ -223,8 +239,10 @@ object GameInput {
     }
 
     /** Handles one camera finger, as [TouchRouter] routes it. Main thread only. */
-    fun onPointer(action: PointerAction, id: Int, x: Float, y: Float, isMouse: Boolean, eventTime: Long) {
+    fun onPointer(action: PointerAction, id: Int, viewX: Float, viewY: Float, isMouse: Boolean, eventTime: Long) {
         if (!GameSurfaceBridge.inputReady) return
+        val x = toWindowX(viewX)
+        val y = toWindowY(viewY)
         when (action) {
             PointerAction.DOWN -> pointerDown(id, x, y, isMouse, eventTime)
             PointerAction.MOVE -> pointerMove(id, x, y)
@@ -239,12 +257,12 @@ object GameInput {
         when (event.actionMasked) {
             MotionEvent.ACTION_HOVER_ENTER -> {
                 // Records the start point so the first relative movement is not a jump.
-                hoverX = event.getX(0)
-                hoverY = event.getY(0)
+                hoverX = toWindowX(event.getX(0))
+                hoverY = toWindowY(event.getY(0))
             }
             MotionEvent.ACTION_HOVER_MOVE -> {
-                val x = event.getX(0)
-                val y = event.getY(0)
+                val x = toWindowX(event.getX(0))
+                val y = toWindowY(event.getY(0))
                 if (grabbed) {
                     addRelative((x - hoverX).toDouble(), (y - hoverY).toDouble())
                 } else {

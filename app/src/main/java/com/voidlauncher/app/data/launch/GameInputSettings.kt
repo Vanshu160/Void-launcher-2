@@ -22,9 +22,15 @@ object GameInputSettings {
     var gesturesDisabled: Boolean = false
         private set
 
-    fun update(sensitivity: Float, touchpadMode: Boolean, gesturesDisabled: Boolean) {
+    /** Render buffer size as a fraction of the view. Applies the next time the game surface is created. */
+    @Volatile
+    var resolutionScale: Float = 1f
+        private set
+
+    fun update(sensitivity: Float, touchpadMode: Boolean, gesturesDisabled: Boolean, resolutionScale: Float = 1f) {
         this.sensitivity = sensitivity.coerceIn(0.25f, 3f)
         this.touchpadMode = touchpadMode
         this.gesturesDisabled = gesturesDisabled
+        this.resolutionScale = resolutionScale.coerceIn(GameSurfaceSize.MIN_SCALE, GameSurfaceSize.MAX_SCALE)
     }
 }

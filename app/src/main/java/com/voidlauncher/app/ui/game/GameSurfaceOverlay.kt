@@ -241,12 +241,10 @@ private class GameTextureView(context: Context) : TextureView(context) {
         setOpaque(true)
         surfaceTextureListener = object : SurfaceTextureListener {
             override fun onSurfaceTextureAvailable(texture: SurfaceTexture, width: Int, height: Int) {
-                texture.setDefaultBufferSize(width, height)
                 GameSurfaceBridge.onSurfaceCreated(texture, width, height)
             }
 
             override fun onSurfaceTextureSizeChanged(texture: SurfaceTexture, width: Int, height: Int) {
-                texture.setDefaultBufferSize(width, height)
                 GameSurfaceBridge.onSurfaceUpdated(width, height)
             }
 

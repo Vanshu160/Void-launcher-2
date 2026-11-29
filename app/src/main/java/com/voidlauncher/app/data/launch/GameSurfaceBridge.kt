@@ -131,10 +131,9 @@ object GameSurfaceBridge {
     fun awaitFirstSurface(timeoutMs: Long): Boolean = launchReady.await(timeoutMs, TimeUnit.MILLISECONDS)
 
     /** Called on the UI thread when a TextureView surface becomes available. Width and height are the buffer size. */
-    fun onSurfaceCreated(texture: SurfaceTexture, width: Int, height: Int) {
+    fun onSurfaceCreated(texture: SurfaceTexture, viewWidth: Int, viewHeight: Int) {
         uiTexture = texture
-        AppLog.write("Game surface created: ${width}x$height")
-        GameInput.setWindowSize(width, height)
+        applyBufferSize(texture, viewWidth, viewHeight)
         val holder = Holder(Surface(texture), texture)
         glfwThread.execute {
             // A surface that was never destroyed is torn down before the new one is used. Its texture is released
@@ -145,9 +144,26 @@ object GameSurfaceBridge {
         }
     }
 
-    /** Called on the UI thread when the surface size changes. */
-    fun onSurfaceUpdated(width: Int, height: Int) {
-        GameInput.setWindowSize(width, height)
+    /**
+     * Sizes the render buffer for the view and the resolution scale. The buffer is the window size GLFW reports, so
+     * this is the resolution Minecraft renders at. GameInput gets both sizes to convert touch coordinates.
+     * UI thread only.
+     */
+    private fun applyBufferSize(texture: SurfaceTexture, viewWidth: Int, viewHeight: Int) {
+        val scale = GameInputSettings.resolutionScale
+        val (bufferWidth, bufferHeight) = GameSurfaceSize.bufferFor(viewWidth, viewHeight, scale)
+        texture.setDefaultBufferSize(bufferWidth, bufferHeight)
+        GameInput.setViewSize(viewWidth, viewHeight)
+        GameInput.setWindowSize(bufferWidth, bufferHeight)
+        AppLog.write(
+            "Game surface: view ${viewWidth}x$viewHeight, render buffer ${bufferWidth}x$bufferHeight, " +
+                "scale ${(scale * 100).toInt()}%",
+        )
+    }
+
+    /** Called on the UI thread when the view size changes. */
+    fun onSurfaceUpdated(viewWidth: Int, viewHeight: Int) {
+        uiTexture?.let { applyBufferSize(it, viewWidth, viewHeight) }
         glfwThread.execute {
             if (forwarded && glfwReady) GLFW.nativeSurfaceUpdated()
         }

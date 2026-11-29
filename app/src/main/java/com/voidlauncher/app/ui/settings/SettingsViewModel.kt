@@ -63,7 +63,12 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     // The game screen reads touch options from GameInputSettings and the on-screen controls from TouchControls,
     // so every change is pushed to both.
     private fun pushInputSettings(state: SettingsUiState) {
-        GameInputSettings.update(state.touchSensitivity, state.touchpadMode, state.disableGestures)
+        GameInputSettings.update(
+            state.touchSensitivity,
+            state.touchpadMode,
+            state.disableGestures,
+            state.resolutionScale,
+        )
         TouchControls.applySettings(state.touchControls, state.controlScale, state.touchOpacity)
     }
 }

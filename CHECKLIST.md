@@ -96,3 +96,8 @@
 - [x] Click button clicks at the cursor and holds the left button while pressed
 - [x] Control layout can be edited from Void's Settings without launching the game
 - [ ] Tested on a phone: the cursor follows the finger, taps land on menu buttons, and the Click button drags items
+- [x] Resolution scale is applied: the render buffer is scaled, and touch coordinates convert from view to window pixels (unit tests in GameSurfaceSizeTest)
+- [x] Launch log records the view size, render buffer size and scale
+- [x] Benchmark protocol written (docs/benchmark-protocol.md); no results recorded yet
+- [ ] Tested on a phone: taps land where the cursor is at 100% and at a lower resolution scale
+- [ ] Benchmark baseline run, following docs/benchmark-protocol.md
