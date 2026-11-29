@@ -94,6 +94,7 @@
 - [ ] Not yet built: keyboard (IME) button, GUI toggle, mouse passthrough
 - [x] Visible cursor in menus, turned on and off by the Cursor button; tap clicks at the cursor, drag moves it
 - [x] Click button clicks at the cursor and holds the left button while pressed
+- [x] Click button can be dragged to a new place in the layout editor; the place is saved on drag end (unit tests in CursorButtonTest, drag itself not yet device-tested)
 - [x] Control layout can be edited from Void's Settings without launching the game
 - [ ] Tested on a phone: the cursor follows the finger, taps land on menu buttons, and the Click button drags items
 - [x] Resolution scale is applied: the render buffer is scaled, and touch coordinates convert from view to window pixels (unit tests in GameSurfaceSizeTest)

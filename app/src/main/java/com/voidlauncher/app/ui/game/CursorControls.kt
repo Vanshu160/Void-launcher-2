@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.matchParentSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -18,6 +20,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -26,9 +31,15 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.voidlauncher.app.data.launch.CursorButton
 import com.voidlauncher.app.data.launch.GameInput
 import com.voidlauncher.app.data.launch.VirtualCursor
+import kotlin.math.roundToInt
 
 /**
  * The arrow drawn where the cursor is. It shows only in Minecraft's menus and only while the cursor is on. It takes no
@@ -66,7 +77,6 @@ fun VirtualCursorOverlay() {
  */
 @Composable
 fun BoxScope.CursorControls() {
-    val inWorld by GameInput.inWorld.collectAsState()
     val visible by VirtualCursor.visible.collectAsState()
     Row(
         modifier = Modifier.align(Alignment.BottomStart).padding(12.dp),
@@ -76,7 +86,37 @@ fun BoxScope.CursorControls() {
         TextButton(onClick = { VirtualCursor.toggle() }) {
             Text(if (visible) "Cursor on" else "Cursor off", color = Color.White)
         }
-        if (visible && !inWorld) ClickButton()
+    }
+    CursorClickLayer()
+}
+
+/**
+ * The Click button at its saved place. It shows only in menus while the cursor is on. The layer covers the screen but
+ * takes no touches, so a finger outside the button still reaches the game.
+ */
+@Composable
+private fun BoxScope.CursorClickLayer() {
+    val inWorld by GameInput.inWorld.collectAsState()
+    val visible by VirtualCursor.visible.collectAsState()
+    val spot by CursorButton.spot.collectAsState()
+    if (inWorld || !visible) return
+
+    var area by remember { mutableStateOf(IntSize.Zero) }
+    val density = LocalDensity.current
+    val half = with(density) { 28.dp.toPx() }
+    Box(modifier = Modifier.matchParentSize().onSizeChanged { area = it }) {
+        if (area.width > 0 && area.height > 0) {
+            Box(
+                modifier = Modifier.offset {
+                    IntOffset(
+                        (spot.x * area.width - half).roundToInt(),
+                        (spot.y * area.height - half).roundToInt(),
+                    )
+                },
+            ) {
+                ClickButton()
+            }
+        }
     }
 }
 

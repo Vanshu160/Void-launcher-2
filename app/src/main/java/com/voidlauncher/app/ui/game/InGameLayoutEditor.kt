@@ -1,6 +1,7 @@
 package com.voidlauncher.app.ui.game
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.horizontalScroll
@@ -13,7 +14,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -27,6 +30,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -35,6 +39,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.voidlauncher.app.data.launch.ButtonKind
+import com.voidlauncher.app.data.launch.CursorButton
 import com.voidlauncher.app.data.launch.TouchButton
 import com.voidlauncher.app.data.launch.TouchControls
 import com.voidlauncher.app.data.launch.TouchGeometry
@@ -55,6 +60,7 @@ fun InGameLayoutEditor(onExit: () -> Unit) {
     val settings by TouchControls.settings.collectAsState()
     val saved by TouchControls.layout.collectAsState()
     val activeName by TouchControls.activeName.collectAsState()
+    val clickSpot by CursorButton.spot.collectAsState()
     var draft by remember { mutableStateOf(saved) }
     var selectedId by remember { mutableStateOf<String?>(null) }
     var area by remember { mutableStateOf(IntSize.Zero) }
@@ -137,6 +143,40 @@ fun InGameLayoutEditor(onExit: () -> Unit) {
                         cornerRadius = if (button.isJoystick) 1f else button.cornerRadius,
                     )
                 }
+            }
+        }
+
+        // The Click button's place. Drag it to move it; the new place is saved when the drag ends.
+        if (area.width > 0 && area.height > 0) {
+            val half = with(density) { 28.dp.toPx() }
+            Box(
+                modifier = Modifier
+                    .offset {
+                        IntOffset(
+                            (clickSpot.x * area.width - half).roundToInt(),
+                            (clickSpot.y * area.height - half).roundToInt(),
+                        )
+                    }
+                    .size(56.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xB3000000))
+                    .border(2.dp, colors.primary, CircleShape)
+                    .pointerInput(Unit) {
+                        detectDragGestures(
+                            onDrag = { change, amount ->
+                                change.consume()
+                                val current = CursorButton.spot.value
+                                CursorButton.move(
+                                    current.x + amount.x / area.width,
+                                    current.y + amount.y / area.height,
+                                )
+                            },
+                            onDragEnd = { CursorButton.save() },
+                        )
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("Click", style = MaterialTheme.typography.labelLarge, color = Color.White)
             }
         }
 
