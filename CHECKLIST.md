@@ -92,11 +92,14 @@
 - [ ] Tested on a phone: Minecraft accepts synthetic key and button events from each binding
 - [ ] Tested on a phone: layouts survive an app restart and screen rotation
 - [ ] Not yet built: keyboard (IME) button, GUI toggle, mouse passthrough
-- [x] Visible cursor in menus, turned on and off by the Cursor button; tap clicks at the cursor, drag moves it
-- [x] Click button clicks at the cursor and holds the left button while pressed
-- [x] Click button can be dragged to a new place in the layout editor; the place is saved on drag end (unit tests in CursorButtonTest, drag itself not yet device-tested)
+- [x] Visible cursor in menus, turned on and off by the Cursor on/off button, which sits at the top right (with the game menu gear)
+- [x] Menu touches are absolute: the cursor moves under the finger, the left button is held while the finger is down, so sliders drag; a tap clicks where the finger is
+- [x] Floating cursor pad: drag moves the cursor by the same distance, a tap clicks at the cursor; place, size and opacity are saved; size, opacity and reset in the layout editor's Cursor pad dialog (unit tests in CursorPadTest)
+- [x] Coordinates: one mapping (GameCoordinates, unit tests in GameCoordinatesTest) for touches, GLFW and the drawn arrow; the arrow is drawn in view pixels (it was in window pixels, which drew it wrong below 100% render scale)
+- [x] Logging: menu touches and clicks record view and window coordinates and both sizes
+- [x] Extra one-click (Click) button removed; left click by tap is unchanged
+- [ ] Tested on a phone: cursor follows the finger at all four corners and the centre, taps activate Minecraft buttons, sliders and dropdowns respond, the cursor pad drags and persists
 - [x] Control layout can be edited from Void's Settings without launching the game
-- [ ] Tested on a phone: the cursor follows the finger, taps land on menu buttons, and the Click button drags items
 - [x] Resolution scale is applied: the render buffer is scaled, and touch coordinates convert from view to window pixels (unit tests in GameSurfaceSizeTest)
 - [x] Launch log records the view size, render buffer size and scale
 - [x] Benchmark protocol written (docs/benchmark-protocol.md); no results recorded yet

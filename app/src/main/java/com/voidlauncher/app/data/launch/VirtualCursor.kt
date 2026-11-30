@@ -5,12 +5,13 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * The on-screen pointer shown in Minecraft's menus. Its position is in game-surface pixels, the same space as GLFW's
- * cursor, so the drawn arrow sits where the click lands. [GameInput] writes the position on the main thread and the
- * cursor overlay reads it.
+ * The on-screen pointer shown in Minecraft's menus. Its position is in view pixels, the space the overlay draws in and
+ * the space touches arrive in. [GameInput] converts GLFW's window position to view pixels through [GameCoordinates]
+ * before publishing it, so the arrow sits where a click lands at any render scale. [GameInput] writes the position on the
+ * main thread and the cursor overlay reads it.
  *
- * The cursor is shown by default. The on-screen Cursor button turns it off, and then a tap moves the cursor to the
- * finger and clicks there, as the touch controls did before the cursor existed.
+ * The cursor is shown by default. The Cursor on/off button turns it off, and then a tap moves the cursor to the finger
+ * and clicks there, as the touch controls did before the cursor existed.
  */
 object VirtualCursor {
 

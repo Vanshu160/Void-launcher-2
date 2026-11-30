@@ -12,10 +12,13 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
@@ -90,6 +93,7 @@ fun GameSurfaceOverlay() {
                 else -> {
                     TouchControlsOverlay()
                     VirtualCursorOverlay()
+                    CursorPadOverlay()
                     GameControls(
                         onEditLayout = { editing = true },
                         onReplaceLayout = { managing = true },
@@ -158,17 +162,23 @@ private fun BoxScope.GameControls(
     var confirmQuit by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
 
-    CursorControls()
-
-    IconButton(
-        onClick = { menuOpen = true },
-        modifier = Modifier.align(Alignment.TopEnd).padding(12.dp),
+    // Top right: the cursor on/off button, then the game menu gear. The insets keep them clear of the system bars and any
+    // display cutout, in both orientations.
+    Row(
+        modifier = Modifier
+            .align(Alignment.TopEnd)
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .padding(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(
-            imageVector = Icons.Filled.Settings,
-            contentDescription = "Game menu",
-            tint = Color.White,
-        )
+        CursorToggle()
+        IconButton(onClick = { menuOpen = true }) {
+            Icon(
+                imageVector = Icons.Filled.Settings,
+                contentDescription = "Game menu",
+                tint = Color.White,
+            )
+        }
     }
 
     Row(

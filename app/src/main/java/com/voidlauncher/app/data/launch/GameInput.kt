@@ -4,10 +4,12 @@ import android.os.Handler
 import android.os.Looper
 import android.view.KeyEvent
 import android.view.MotionEvent
+import com.voidlauncher.app.data.log.AppLog
 import git.artdeell.dnbootstrap.glfw.GLFW
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlin.math.sqrt
 
 /** One change to a finger on the game surface, as [TouchRouter] passes it on. */
 enum class PointerAction { DOWN, MOVE, UP }
@@ -17,12 +19,16 @@ enum class PointerAction { DOWN, MOVE, UP }
  * InGameEventProcessor, LeftClickGesture, RightClickGesture and GLFWBackend.
  *
  * [TouchRouter] decides which finger is camera and cursor input and which is an on-screen control, then calls
- * [onPointer] for each camera finger, with its pointer id. Several fingers can be on the surface at once.
+ * [onPointer] for each camera finger, with its pointer id and its position in view pixels. Every conversion to window
+ * pixels goes through [GameCoordinates]. The cursor arrow is drawn from the same coordinates, so it sits where the
+ * click lands.
  *
- * Touch model (one primary finger, one optional second finger):
- * - A finger press sends a left button press. Lifting it sends the release, so holding a finger mines or attacks.
- * - Cursor free (menus, absolute mode): the cursor moves to the finger before the press.
+ * Touch model:
+ * - Cursor free (menus with the cursor on, or absolute mode): the cursor moves under the finger, and the left button is
+ *   held while the finger is down. A tap clicks where the finger is. A drag moves the cursor and so drags sliders.
  * - Touchpad mode, or cursor grabbed (in the world): movement is relative, scaled by the sensitivity setting.
+ * - The cursor pad (menus, cursor on): dragging moves the cursor by the same distance, and a tap clicks at the cursor.
+ *   The pad takes its finger on its own, so that finger never moves the cursor under the finger.
  * - Long press without movement (gestures enabled): a right-button click. Left stays held, so mining continues.
  * - Two fingers: the first finger's left press is released when the second finger lands. Both fingers
  *   lifting without moving is a right-button click. Dragging vertically scrolls.
@@ -82,15 +88,13 @@ object GameInput {
     /** True while Minecraft holds the cursor, which is when the in-world touch controls are shown. */
     val inWorld: StateFlow<Boolean> = inWorldState.asStateFlow()
 
-    // Main thread only.
-    private var windowWidth = 0
-    private var windowHeight = 0
+    /** The one mapping between view pixels and window pixels. Main thread only. */
+    private val coords = GameCoordinates()
 
-    // The game view, in view pixels. Touch coordinates arrive in these and are converted to window pixels.
-    private var viewWidth = 0
-    private var viewHeight = 0
+    // Main thread only. The cursor is in window pixels, which is what GLFW and Minecraft use.
     private var cursorX = 0.0
     private var cursorY = 0.0
+    private var cursorPlaced = false
     private var grabbed = false
 
     private var primaryId = NO_POINTER
@@ -103,9 +107,17 @@ object GameInput {
     private var leftHeld = false
     private var rightHeld = false
 
-    // Last primary-finger position, used for relative movement.
+    // Last primary-finger position in window pixels, used for relative movement.
     private var lastPrimaryX = 0f
     private var lastPrimaryY = 0f
+
+    // The finger on the cursor pad, in view pixels. It moves the cursor by its drag and clicks on a tap.
+    private var padId = NO_POINTER
+    private var padDownX = 0f
+    private var padDownY = 0f
+    private var padLastX = 0f
+    private var padLastY = 0f
+    private var padMoved = false
 
     private var secondaryId = NO_POINTER
     private var secondaryX = 0f
@@ -122,15 +134,6 @@ object GameInput {
 
     private var hoverX = 0f
     private var hoverY = 0f
-
-    /** True once the cursor has a position. It starts at the centre of the screen. */
-    private var cursorPlaced = false
-
-    /** Set when the long press fired for the current finger, so lifting that finger does not also click. */
-    private var longPressFired = false
-
-    /** The owner of the left button held by the on-screen Click button. */
-    private val CLICK = Any()
 
     private val longPressRunnable = Runnable { onLongPress() }
 
@@ -152,6 +155,8 @@ object GameInput {
         primaryMoved = false
         leftHeld = false
         rightHeld = false
+        padId = NO_POINTER
+        padMoved = false
         secondaryId = NO_POINTER
         twoFingerMoved = false
         scrollRemainder = 0f
@@ -162,24 +167,27 @@ object GameInput {
 
     /** Called on the main thread with the game view's size in view pixels. */
     fun setViewSize(width: Int, height: Int) {
-        viewWidth = width
-        viewHeight = height
+        coords.setView(width, height)
+        clampCursor()
     }
 
-    /** Converts a view x coordinate to window pixels, so a touch lands on the same spot at any resolution scale. */
-    private fun toWindowX(x: Float): Float = if (viewWidth > 0) x * windowWidth / viewWidth else x
-
-    /** Converts a view y coordinate to window pixels. */
-    private fun toWindowY(y: Float): Float = if (viewHeight > 0) y * windowHeight / viewHeight else y
-
-    /** Called on the main thread when the game surface size is known. Window pixels, which GLFW reports. */
+    /**
+     * Called on the main thread when the game surface size is known. Window pixels, which GLFW reports. The cursor keeps
+     * its place on the surface, so a size change, such as a rotation, moves it in proportion.
+     */
     fun setWindowSize(width: Int, height: Int) {
-        windowWidth = width
-        windowHeight = height
-        if (!cursorPlaced && width > 0 && height > 0) {
-            cursorPlaced = true
-            cursorX = width / 2.0
-            cursorY = height / 2.0
+        val oldWidth = coords.windowWidth
+        val oldHeight = coords.windowHeight
+        coords.setWindow(width, height)
+        if (width > 0 && height > 0) {
+            if (!cursorPlaced) {
+                cursorPlaced = true
+                cursorX = width / 2.0
+                cursorY = height / 2.0
+            } else if (oldWidth > 0 && oldHeight > 0) {
+                cursorX = cursorX * width / oldWidth
+                cursorY = cursorY * height / oldHeight
+            }
         }
         clampCursor()
         sendPosition()
@@ -200,7 +208,7 @@ object GameInput {
         }
     }
 
-    /** Called from the JVM thread when Minecraft moves the cursor itself. */
+    /** Called from the JVM thread when Minecraft moves the cursor itself. Window pixels. */
     fun onGameCursorPos(x: Double, y: Double) {
         mainHandler.post {
             cursorX = x
@@ -216,12 +224,13 @@ object GameInput {
     fun releaseHeld() {
         mainHandler.removeCallbacks(longPressRunnable)
         HeldInputs.releaseOwner(FINGER)
-        HeldInputs.releaseOwner(CLICK)
         leftHeld = false
         rightHeld = false
         primaryId = NO_POINTER
         secondaryId = NO_POINTER
+        padId = NO_POINTER
         primaryMoved = false
+        padMoved = false
         twoFingerMoved = false
         ignoreUntilUp = false
     }
@@ -231,22 +240,16 @@ object GameInput {
         ignoreUntilUp = false
         primaryId = NO_POINTER
         secondaryId = NO_POINTER
+        padId = NO_POINTER
     }
 
-    /** Presses or lets go of the left button for the on-screen Click button. It acts at the cursor. Main thread only. */
-    fun setClickHeld(down: Boolean) {
-        HeldInputs.setButton(CLICK, BUTTON_LEFT, down)
-    }
-
-    /** Handles one camera finger, as [TouchRouter] routes it. Main thread only. */
+    /** Handles one camera finger, as [TouchRouter] routes it. [viewX] and [viewY] are in view pixels. Main thread only. */
     fun onPointer(action: PointerAction, id: Int, viewX: Float, viewY: Float, isMouse: Boolean, eventTime: Long) {
         if (!GameSurfaceBridge.inputReady) return
-        val x = toWindowX(viewX)
-        val y = toWindowY(viewY)
         when (action) {
-            PointerAction.DOWN -> pointerDown(id, x, y, isMouse, eventTime)
-            PointerAction.MOVE -> pointerMove(id, x, y)
-            PointerAction.UP -> pointerUp(id, x, y, eventTime)
+            PointerAction.DOWN -> pointerDown(id, viewX, viewY, isMouse, eventTime)
+            PointerAction.MOVE -> pointerMove(id, viewX, viewY)
+            PointerAction.UP -> pointerUp(id, viewX, viewY, eventTime)
         }
     }
 
@@ -257,12 +260,12 @@ object GameInput {
         when (event.actionMasked) {
             MotionEvent.ACTION_HOVER_ENTER -> {
                 // Records the start point so the first relative movement is not a jump.
-                hoverX = toWindowX(event.getX(0))
-                hoverY = toWindowY(event.getY(0))
+                hoverX = coords.viewToWindowX(event.getX(0))
+                hoverY = coords.viewToWindowY(event.getY(0))
             }
             MotionEvent.ACTION_HOVER_MOVE -> {
-                val x = toWindowX(event.getX(0))
-                val y = toWindowY(event.getY(0))
+                val x = coords.viewToWindowX(event.getX(0))
+                val y = coords.viewToWindowY(event.getY(0))
                 if (grabbed) {
                     addRelative((x - hoverX).toDouble(), (y - hoverY).toDouble())
                 } else {
@@ -328,8 +331,23 @@ object GameInput {
 
     // ---- Touch -------------------------------------------------------------------------------------
 
-    private fun pointerDown(id: Int, x: Float, y: Float, isMouse: Boolean, eventTime: Long) {
+    private fun pointerDown(id: Int, viewX: Float, viewY: Float, isMouse: Boolean, eventTime: Long) {
         if (ignoreUntilUp) return
+
+        if (!isMouse && primaryId == NO_POINTER && padId == NO_POINTER && cursorControl() &&
+            CursorPadGeometry.hit(viewX, viewY, CursorPad.state.value, coords.viewWidth, coords.viewHeight)
+        ) {
+            padId = id
+            padDownX = viewX
+            padDownY = viewY
+            padLastX = viewX
+            padLastY = viewY
+            padMoved = false
+            return
+        }
+
+        val x = coords.viewToWindowX(viewX)
+        val y = coords.viewToWindowY(viewY)
 
         if (primaryId == NO_POINTER) {
             primaryId = id
@@ -341,17 +359,17 @@ object GameInput {
             lastPrimaryX = x
             lastPrimaryY = y
             primaryMoved = false
-            longPressFired = false
             if (primaryIsMouse) {
                 // A mouse's primary button arrives through generic motion events, so the touch path
                 // only positions the cursor here.
                 if (!grabbed) moveCursor(x, y)
                 return
             }
-            val cursor = cursorControl()
-            if (!grabbed && !touchpadMode() && !cursor) moveCursor(x, y)
-            // With the visible cursor, a finger that lifts without moving clicks where the cursor is (see pointerUp).
-            if (!cursor) press(BUTTON_LEFT)
+            if (cursorControl()) logMenuTouch(viewX, viewY, x, y)
+            // Absolute: the cursor moves under the finger. Touchpad mode and the grabbed cursor move it relatively.
+            if (!grabbed && !touchpadMode()) moveCursor(x, y)
+            // The left button is held while the finger is down, so a drag in a menu moves a slider.
+            press(BUTTON_LEFT)
             if (!gesturesDisabled()) {
                 mainHandler.postDelayed(longPressRunnable, LONG_PRESS_MS)
             }
@@ -375,7 +393,13 @@ object GameInput {
         // Any other finger is ignored.
     }
 
-    private fun pointerMove(id: Int, x: Float, y: Float) {
+    private fun pointerMove(id: Int, viewX: Float, viewY: Float) {
+        if (id == padId) {
+            padMove(viewX, viewY)
+            return
+        }
+        val x = coords.viewToWindowX(viewX)
+        val y = coords.viewToWindowY(viewY)
         if (secondaryId != NO_POINTER && (id == primaryId || id == secondaryId)) {
             if (id == primaryId) {
                 primaryX = x
@@ -395,15 +419,32 @@ object GameInput {
             primaryMoved = true
             mainHandler.removeCallbacks(longPressRunnable)
         }
-        // A mouse moves the cursor absolutely unless the cursor is grabbed. A finger is relative in touchpad mode too.
-        val relative = if (primaryIsMouse) grabbed else (grabbed || touchpadMode() || cursorControl())
+        // A mouse moves the cursor absolutely unless the cursor is grabbed. A finger is absolute in menus and relative
+        // in touchpad mode or when the cursor is grabbed.
+        val relative = if (primaryIsMouse) grabbed else (grabbed || touchpadMode())
         if (relative) addRelative((x - lastPrimaryX).toDouble(), (y - lastPrimaryY).toDouble())
         else moveCursor(x, y)
         lastPrimaryX = x
         lastPrimaryY = y
     }
 
-    private fun pointerUp(id: Int, x: Float, y: Float, eventTime: Long) {
+    /** The cursor pad's finger: its drag moves the cursor by the same distance, in window pixels. */
+    private fun padMove(viewX: Float, viewY: Float) {
+        if (!padMoved && distance(viewX, viewY, padDownX, padDownY) > MOVE_SLOP_PX) padMoved = true
+        val dx = coords.viewDeltaToWindowX(viewX - padLastX)
+        val dy = coords.viewDeltaToWindowY(viewY - padLastY)
+        padLastX = viewX
+        padLastY = viewY
+        moveRelative(dx.toDouble(), dy.toDouble())
+    }
+
+    private fun pointerUp(id: Int, viewX: Float, viewY: Float, eventTime: Long) {
+        if (id == padId) {
+            padId = NO_POINTER
+            // A tap on the pad clicks where the cursor is. A drag has only moved the cursor.
+            if (!padMoved) clickAtCursor()
+            return
+        }
         if (secondaryId != NO_POINTER && (id == primaryId || id == secondaryId)) {
             endTwoFingerGesture(eventTime)
             // Whichever finger remains is ignored until every finger is up.
@@ -418,14 +459,8 @@ object GameInput {
         primaryId = NO_POINTER
         if (ignoreUntilUp) return
         if (primaryIsMouse) return
-        if (cursorControl()) {
-            // A tap that did not move and did not long-press clicks where the cursor is. The arrow does not jump.
-            if (!primaryMoved && !longPressFired) {
-                press(BUTTON_LEFT)
-                press(BUTTON_LEFT, pressed = false)
-            }
-            return
-        }
+        val x = coords.viewToWindowX(viewX)
+        val y = coords.viewToWindowY(viewY)
         if (!grabbed && !touchpadMode()) moveCursor(x, y)
         if (leftHeld) press(BUTTON_LEFT, pressed = false)
     }
@@ -465,7 +500,6 @@ object GameInput {
     private fun onLongPress() {
         if (primaryId == NO_POINTER || primaryMoved || secondaryId != NO_POINTER || ignoreUntilUp) return
         if (primaryIsMouse || gesturesDisabled()) return
-        longPressFired = true
         // Left stays held, so a long press while mining does not stop the mining.
         press(BUTTON_RIGHT)
         press(BUTTON_RIGHT, pressed = false)
@@ -488,6 +522,13 @@ object GameInput {
         HeldInputs.setButton(FINGER, button, pressed)
     }
 
+    /** Clicks the left button at the cursor, pressing and releasing it at once. */
+    private fun clickAtCursor() {
+        logClick()
+        press(BUTTON_LEFT)
+        press(BUTTON_LEFT, pressed = false)
+    }
+
     private fun moveCursor(x: Float, y: Float) {
         cursorX = x.toDouble()
         cursorY = y.toDouble()
@@ -497,8 +538,13 @@ object GameInput {
 
     private fun addRelative(dx: Double, dy: Double) {
         val sensitivity = GameInputSettings.sensitivity.toDouble()
-        cursorX += dx * sensitivity
-        cursorY += dy * sensitivity
+        moveRelative(dx * sensitivity, dy * sensitivity)
+    }
+
+    /** Moves the cursor by a distance in window pixels, without sensitivity. */
+    private fun moveRelative(dx: Double, dy: Double) {
+        cursorX += dx
+        cursorY += dy
         clampCursor()
         sendPosition()
     }
@@ -508,12 +554,13 @@ object GameInput {
         GLFW.sendMousePosition0(cursorX, cursorY)
     }
 
+    /** Keeps the cursor on the window, and publishes it in view pixels, where the arrow is drawn. */
     private fun clampCursor() {
-        if (windowWidth > 0 && windowHeight > 0) {
-            cursorX = cursorX.coerceIn(0.0, (windowWidth - 1).toDouble())
-            cursorY = cursorY.coerceIn(0.0, (windowHeight - 1).toDouble())
+        if (coords.windowWidth > 0 && coords.windowHeight > 0) {
+            cursorX = cursorX.coerceIn(0.0, (coords.windowWidth - 1).toDouble())
+            cursorY = cursorY.coerceIn(0.0, (coords.windowHeight - 1).toDouble())
         }
-        VirtualCursor.publish(cursorX, cursorY)
+        VirtualCursor.publish(coords.windowToViewX(cursorX), coords.windowToViewY(cursorY))
     }
 
     /** True when the finger moves the drawn cursor: Minecraft is in a menu and the cursor is shown. */
@@ -522,10 +569,27 @@ object GameInput {
     private fun touchpadMode(): Boolean = GameInputSettings.touchpadMode
     private fun gesturesDisabled(): Boolean = GameInputSettings.gesturesDisabled
 
+    /** Logs one menu touch with every coordinate in the chain, so a miss can be traced. */
+    private fun logMenuTouch(viewX: Float, viewY: Float, windowX: Float, windowY: Float) {
+        AppLog.write(
+            "Menu touch: view (${viewX.toInt()}, ${viewY.toInt()}) -> window (${windowX.toInt()}, ${windowY.toInt()}), " +
+                "window ${coords.windowWidth}x${coords.windowHeight}, view ${coords.viewWidth}x${coords.viewHeight}",
+        )
+    }
+
+    /** Logs a click at the cursor, in both spaces. */
+    private fun logClick() {
+        AppLog.write(
+            "Click at window (${cursorX.toInt()}, ${cursorY.toInt()}) = " +
+                "view (${coords.windowToViewX(cursorX).toInt()}, ${coords.windowToViewY(cursorY).toInt()}), " +
+                "window ${coords.windowWidth}x${coords.windowHeight}, view ${coords.viewWidth}x${coords.viewHeight}",
+        )
+    }
+
     private fun distance(ax: Float, ay: Float, bx: Float, by: Float): Float {
         val dx = ax - bx
         val dy = ay - by
-        return kotlin.math.sqrt(dx * dx + dy * dy)
+        return sqrt(dx * dx + dy * dy)
     }
 
     private fun glfwButton(androidButton: Int): Int = when (androidButton) {

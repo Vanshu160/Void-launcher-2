@@ -1,48 +1,28 @@
 package com.voidlauncher.app.ui.game
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import com.voidlauncher.app.data.launch.CursorButton
+import com.voidlauncher.app.data.launch.CursorPad
+import com.voidlauncher.app.data.launch.CursorPadGeometry
 import com.voidlauncher.app.data.launch.GameInput
 import com.voidlauncher.app.data.launch.VirtualCursor
 import kotlin.math.roundToInt
 
 /**
  * The arrow drawn where the cursor is. It shows only in Minecraft's menus and only while the cursor is on. It takes no
- * touches itself, so a finger on it still reaches the game as a cursor move or a click.
+ * touches itself: the position is in view pixels, the same space the touches arrive in, so the arrow sits under the finger.
  */
 @Composable
 fun VirtualCursorOverlay() {
@@ -71,74 +51,40 @@ fun VirtualCursorOverlay() {
 }
 
 /**
- * The Cursor button, which turns the cursor on and off, and the Click button, which clicks where the cursor is. The
- * Click button shows only in menus while the cursor is on. Holding it holds the left button, so an item can be dragged.
+ * The floating cursor pad, drawn at its saved place, size and opacity. It shows only in menus while the cursor is on. Its
+ * touches are routed by [GameInput], using the same geometry as this drawing ([CursorPadGeometry]), so the drawn circle is
+ * the area that responds.
  */
 @Composable
-fun BoxScope.CursorControls() {
-    val visible by VirtualCursor.visible.collectAsState()
-    Row(
-        modifier = Modifier.align(Alignment.BottomStart).padding(12.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        TextButton(onClick = { VirtualCursor.toggle() }) {
-            Text(if (visible) "Cursor on" else "Cursor off", color = Color.White)
-        }
-    }
-    CursorClickLayer()
-}
-
-/**
- * The Click button at its saved place. It shows only in menus while the cursor is on. The layer covers the screen but
- * takes no touches, so a finger outside the button still reaches the game.
- */
-@Composable
-private fun BoxScope.CursorClickLayer() {
+fun CursorPadOverlay() {
     val inWorld by GameInput.inWorld.collectAsState()
     val visible by VirtualCursor.visible.collectAsState()
-    val spot by CursorButton.spot.collectAsState()
+    val pad by CursorPad.state.collectAsState()
     if (inWorld || !visible) return
 
-    var area by remember { mutableStateOf(IntSize.Zero) }
-    val density = LocalDensity.current
-    val half = with(density) { 28.dp.toPx() }
-    Box(modifier = Modifier.matchParentSize().onSizeChanged { area = it }) {
-        if (area.width > 0 && area.height > 0) {
-            Box(
-                modifier = Modifier.offset {
-                    IntOffset(
-                        (spot.x * area.width - half).roundToInt(),
-                        (spot.y * area.height - half).roundToInt(),
-                    )
-                },
-            ) {
-                ClickButton()
-            }
-        }
+    Canvas(modifier = Modifier.fillMaxSize()) {
+        val width = size.width.roundToInt()
+        val height = size.height.roundToInt()
+        val (cx, cy) = CursorPadGeometry.centrePx(pad, width, height)
+        val radius = CursorPadGeometry.radiusPx(width, height, pad.scale)
+        val centre = Offset(cx, cy)
+        drawCircle(color = Color(0x66000000), radius = radius, center = centre, alpha = pad.opacity)
+        drawCircle(
+            color = Color.White,
+            radius = radius,
+            center = centre,
+            style = Stroke(width = 2.dp.toPx()),
+            alpha = pad.opacity,
+        )
+        drawCircle(color = Color.White, radius = radius * 0.12f, center = centre, alpha = pad.opacity)
     }
 }
 
-/** A round button that presses the left button for as long as it is held. */
+/** The Cursor on/off button. Turning the cursor off makes a tap move the cursor to the finger and click there. */
 @Composable
-private fun ClickButton() {
-    Box(
-        modifier = Modifier
-            .size(56.dp)
-            .clip(CircleShape)
-            .background(Color(0xB3000000))
-            .border(2.dp, Color.White, CircleShape)
-            .pointerInput(Unit) {
-                detectTapGestures(
-                    onPress = {
-                        GameInput.setClickHeld(true)
-                        tryAwaitRelease()
-                        GameInput.setClickHeld(false)
-                    },
-                )
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        Text("Click", color = Color.White, style = MaterialTheme.typography.labelLarge)
+fun CursorToggle() {
+    val visible by VirtualCursor.visible.collectAsState()
+    TextButton(onClick = { VirtualCursor.toggle() }) {
+        Text(if (visible) "Cursor on" else "Cursor off", color = Color.White)
     }
 }
