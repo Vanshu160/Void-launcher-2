@@ -71,3 +71,37 @@
 - [ ] Tested on a phone: LWJGL loads without the platform-mismatch warning
 - [ ] Tested on a phone: JNA/oshi initialize without the libc.so.6 error
 - [ ] Tested on a phone: GLFW opens an on-screen window
+
+## Touch controls - Mojo-style layout (in progress)
+- [x] MojoLauncher source studied (LGPL-3.0): layout model, joystick, editor, serialization. No code copied; behaviour reimplemented (docs/touch-controls.md)
+- [x] Layout model: key, mouse, scroll and joystick buttons, up to 4 bindings each
+- [x] Mojo-style default layout, with the movement keys replaced by a joystick on the left
+- [x] JSON save, load, import and export, with validation and clamping
+- [x] Old per-control saves are migrated on first load
+- [x] Editor: select, drag, size, opacity, corners, colours, add, delete, bindings, toggle, slide-over, joystick options, import, export
+- [x] In-game editor opened from the game menu (gear): select, drag, add button or joystick, clone, delete, properties, save, save and exit, discard confirmation
+- [x] Named layouts: Default Control Layout (built in, restorable), new from active, import, export, use, delete
+- [x] Routing is suspended while an editor is open, and held inputs are released when it opens
+- [ ] Not yet built: Size W x H, per-button stroke width, button snapping, select default from the list, search, long-press to set default, drawers, mouse passthrough, gyro
+- [x] Per-finger routing with multi-touch, toggles, slide-over and absolute joystick
+- [x] Forward lock holds sprint (Ctrl) while the stick is pulled past its edge
+- [x] Held inputs released on pause, exit, screen switch and context change
+- [x] Unit tests for geometry, JSON codec and layout model (run in CI)
+- [ ] CI build and unit tests pass for this commit
+- [ ] Tested on a phone: joystick feel, multi-touch, slide-over, toggles
+- [ ] Tested on a phone: Minecraft accepts synthetic key and button events from each binding
+- [ ] Tested on a phone: layouts survive an app restart and screen rotation
+- [ ] Not yet built: keyboard (IME) button, GUI toggle, mouse passthrough
+- [x] Visible cursor in menus, turned on and off by the Cursor on/off button, which sits at the top right (with the game menu gear)
+- [x] Menu touches follow PojavLauncher: the cursor moves under the finger on touch-down with no press; a drag past 16 px presses the left button; a tap clicks at the cursor on release; no long-press right-click in menus
+- [x] Cursor pad removed (it was not the fix for cursor accuracy)
+- [x] Coordinates: one mapping (GameCoordinates, unit tests in GameCoordinatesTest) for touches, GLFW and the drawn arrow; the arrow is drawn in view pixels (it was in window pixels, which drew it wrong below 100% render scale)
+- [x] Logging: menu touches and clicks record view and window coordinates and both sizes
+- [x] Extra one-click (Click) button removed; left click by tap is unchanged
+- [ ] Tested on a phone: cursor follows the finger at all four corners and the centre, taps activate Minecraft buttons, sliders and dropdowns respond, no right-click appears on a long press in menus
+- [x] Control layout can be edited from Void's Settings without launching the game
+- [x] Resolution scale is applied: the render buffer is scaled, and touch coordinates convert from view to window pixels (unit tests in GameSurfaceSizeTest)
+- [x] Launch log records the view size, render buffer size and scale
+- [x] Benchmark protocol written (docs/benchmark-protocol.md); no results recorded yet
+- [ ] Tested on a phone: taps land where the cursor is at 100% and at a lower resolution scale
+- [ ] Benchmark baseline run, following docs/benchmark-protocol.md
