@@ -93,7 +93,6 @@ fun GameSurfaceOverlay() {
                 else -> {
                     TouchControlsOverlay()
                     VirtualCursorOverlay()
-                    CursorPadOverlay()
                     GameControls(
                         onEditLayout = { editing = true },
                         onReplaceLayout = { managing = true },

@@ -20,7 +20,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -31,7 +30,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
@@ -41,8 +39,6 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.voidlauncher.app.data.launch.ButtonKind
-import com.voidlauncher.app.data.launch.CursorPad
-import com.voidlauncher.app.data.launch.CursorPadGeometry
 import com.voidlauncher.app.data.launch.TouchButton
 import com.voidlauncher.app.data.launch.TouchControls
 import com.voidlauncher.app.data.launch.TouchGeometry
@@ -63,13 +59,11 @@ fun InGameLayoutEditor(onExit: () -> Unit) {
     val settings by TouchControls.settings.collectAsState()
     val saved by TouchControls.layout.collectAsState()
     val activeName by TouchControls.activeName.collectAsState()
-    val pad by CursorPad.state.collectAsState()
     var draft by remember { mutableStateOf(saved) }
     var selectedId by remember { mutableStateOf<String?>(null) }
     var area by remember { mutableStateOf(IntSize.Zero) }
     var message by remember { mutableStateOf<String?>(null) }
     var showProperties by remember { mutableStateOf(false) }
-    var showPad by remember { mutableStateOf(false) }
     var confirmExit by remember { mutableStateOf(false) }
     // The action bar can be hidden, so the controls under it can be selected and moved.
     var barShown by remember { mutableStateOf(true) }
@@ -150,37 +144,6 @@ fun InGameLayoutEditor(onExit: () -> Unit) {
             }
         }
 
-        // The cursor pad's place and size. Drag it to move it; the new place is saved when the drag ends.
-        if (area.width > 0 && area.height > 0) {
-            val radius = CursorPadGeometry.radiusPx(area.width, area.height, pad.scale)
-            val (padX, padY) = CursorPadGeometry.centrePx(pad, area.width, area.height)
-            Box(
-                modifier = Modifier
-                    .offset { IntOffset((padX - radius).roundToInt(), (padY - radius).roundToInt()) }
-                    .size(with(density) { (radius * 2f).toDp() })
-                    .alpha(pad.opacity)
-                    .clip(CircleShape)
-                    .background(Color(0x66000000))
-                    .border(2.dp, colors.primary, CircleShape)
-                    .pointerInput(Unit) {
-                        detectDragGestures(
-                            onDrag = { change, amount ->
-                                change.consume()
-                                val current = CursorPad.state.value
-                                CursorPad.moveTo(
-                                    current.x + amount.x / area.width,
-                                    current.y + amount.y / area.height,
-                                )
-                            },
-                            onDragEnd = { CursorPad.save() },
-                        )
-                    },
-                contentAlignment = Alignment.Center,
-            ) {
-                Text("Pad", style = MaterialTheme.typography.labelLarge, color = Color.White)
-            }
-        }
-
         // Top bar: the layout's name, what to do next or the last message, and Exit.
         Row(
             modifier = Modifier
@@ -233,9 +196,6 @@ fun InGameLayoutEditor(onExit: () -> Unit) {
                 enabled = selected != null,
             ) {
                 Text("Properties")
-            }
-            OutlinedButton(onClick = { showPad = true }) {
-                Text("Cursor pad")
             }
             OutlinedButton(
                 onClick = {
@@ -311,39 +271,6 @@ fun InGameLayoutEditor(onExit: () -> Unit) {
             },
             confirmButton = {
                 TextButton(onClick = { showProperties = false }) {
-                    Text("Done")
-                }
-            },
-        )
-    }
-
-    if (showPad) {
-        AlertDialog(
-            onDismissRequest = { showPad = false },
-            title = { Text("Cursor pad") },
-            text = {
-                Column {
-                    Text("Size", color = colors.onSurface, style = MaterialTheme.typography.labelLarge)
-                    Slider(
-                        value = pad.scale,
-                        onValueChange = { CursorPad.setScale(it) },
-                        onValueChangeFinished = { CursorPad.save() },
-                        valueRange = CursorPad.MIN_SCALE..CursorPad.MAX_SCALE,
-                    )
-                    Text("Opacity", color = colors.onSurface, style = MaterialTheme.typography.labelLarge)
-                    Slider(
-                        value = pad.opacity,
-                        onValueChange = { CursorPad.setOpacity(it) },
-                        onValueChangeFinished = { CursorPad.save() },
-                        valueRange = CursorPad.MIN_OPACITY..CursorPad.MAX_OPACITY,
-                    )
-                    TextButton(onClick = { CursorPad.resetToDefault() }) {
-                        Text("Reset pad to default")
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showPad = false }) {
                     Text("Done")
                 }
             },

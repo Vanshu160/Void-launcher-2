@@ -67,7 +67,6 @@ object TouchControls {
 
     /** Reads the saved names and the active layout from AppPrefs. Call once after AppPrefs.init. */
     fun reload() {
-        CursorPad.reload()
         val names = readNames()
         namesState.value = names
         val saved = AppPrefs.string(KEY_ACTIVE)

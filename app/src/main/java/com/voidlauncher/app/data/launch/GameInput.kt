@@ -15,8 +15,8 @@ import kotlin.math.sqrt
 enum class PointerAction { DOWN, MOVE, UP }
 
 /**
- * Forwards Android touch, mouse, stylus and keyboard input to GLFW, following PojavLauncher's GameView,
- * InGameEventProcessor, LeftClickGesture, RightClickGesture and GLFWBackend.
+ * Forwards Android touch, mouse, stylus and keyboard input to GLFW. The touch model follows PojavLauncher's
+ * InGUIEventProcessor for menus, and its gesture handling in the world.
  *
  * [TouchRouter] decides which finger is camera and cursor input and which is an on-screen control, then calls
  * [onPointer] for each camera finger, with its pointer id and its position in view pixels. Every conversion to window
@@ -24,28 +24,29 @@ enum class PointerAction { DOWN, MOVE, UP }
  * click lands.
  *
  * Touch model:
- * - Cursor free (menus with the cursor on, or absolute mode): the cursor moves under the finger, and the left button is
- *   held while the finger is down. A tap clicks where the finger is. A drag moves the cursor and so drags sliders.
- * - Touchpad mode, or cursor grabbed (in the world): movement is relative, scaled by the sensitivity setting.
- * - The cursor pad (menus, cursor on): dragging moves the cursor by the same distance, and a tap clicks at the cursor.
- *   The pad takes its finger on its own, so that finger never moves the cursor under the finger.
- * - Long press without movement (gestures enabled): a right-button click. Left stays held, so mining continues.
- * - Two fingers: the first finger's left press is released when the second finger lands. Both fingers
- *   lifting without moving is a right-button click. Dragging vertically scrolls.
+ * - Absolute (menus, touchpad mode off, cursor not grabbed): the cursor moves under the finger. The left button is not
+ *   pressed on touch-down. Once the finger has moved past [MOVE_SLOP_PX], the left button is pressed and held, so a drag
+ *   moves a slider. A tap that never moved past the slop clicks at the cursor when the finger lifts.
+ * - Relative (touchpad mode, or the cursor grabbed in the world): the left button is pressed on touch-down and held while
+ *   the finger is down. Movement is scaled by the sensitivity setting.
+ * - Long press without movement, in the world only: a right-button click, with the left button still held, so mining
+ *   continues. Menus never right-click on a long press, as PojavLauncher's menu handling does not.
+ * - Two fingers: the first finger's left button is released when the second finger lands. Both fingers lifting without
+ *   moving is a right-button click. Dragging vertically scrolls.
  * - After a two-finger gesture, the remaining finger is ignored until every finger is up.
- * - A third finger is ignored. Only the primary finger drives the cursor.
+ * - A third finger is ignored.
  *
- * Mouse and stylus pointers: movement comes from the touch and hover paths. Buttons come only from
- * generic motion events (ACTION_BUTTON_PRESS and RELEASE), so one click is never sent twice.
+ * Mouse and stylus pointers: movement comes from the touch and hover paths. Buttons come only from generic motion
+ * events (ACTION_BUTTON_PRESS and RELEASE), so one click is never sent twice.
  *
- * Keys are sent synchronously, because Android needs the handled result at once. Back sends Escape, as
- * PojavLauncher does, unless the on-screen keyboard is open, in which case Back closes the keyboard.
+ * Keys are sent synchronously, because Android needs the handled result at once. Back sends Escape, as PojavLauncher
+ * does, unless the on-screen keyboard is open, in which case Back closes the keyboard.
  *
- * Mouse buttons pressed by fingers are held through [HeldInputs] under [FINGER], so a button an on-screen control
- * also holds (attack or use) is not released early.
+ * Mouse buttons pressed by fingers are held through [HeldInputs] under [FINGER], so a button an on-screen control also
+ * holds (attack or use) is not released early.
  *
- * Threading: everything here runs on the Android main thread. Cursor callbacks from the JVM thread are posted
- * to the main thread. GLFW input is sent only while [GameSurfaceBridge.inputReady] is true.
+ * Threading: everything here runs on the Android main thread. Cursor callbacks from the JVM thread are posted to the
+ * main thread. GLFW input is sent only while [GameSurfaceBridge.inputReady] is true.
  */
 object GameInput {
     private const val GLFW_PRESS = 1
@@ -64,13 +65,13 @@ object GameInput {
     private const val MOD_CAPS_LOCK = 0x0010
     private const val MOD_NUM_LOCK = 0x0020
 
-    /** Long press time before a right-click is sent. PojavLauncher uses a similar delay. */
+    /** Long press time before a right-click is sent in the world. PojavLauncher uses a similar delay. */
     private const val LONG_PRESS_MS = 450L
 
     /** Two fingers lifting within this time, without moving, count as a right-click. */
     private const val TWO_FINGER_TAP_MS = 300L
 
-    /** Movement below this many pixels is not counted as a drag. */
+    /** Movement below this many pixels is not counted as a drag. Matches PojavLauncher's still threshold, in view pixels. */
     private const val MOVE_SLOP_PX = 16f
 
     /** Pixels of two-finger drag per scroll tick. */
@@ -111,14 +112,6 @@ object GameInput {
     private var lastPrimaryX = 0f
     private var lastPrimaryY = 0f
 
-    // The finger on the cursor pad, in view pixels. It moves the cursor by its drag and clicks on a tap.
-    private var padId = NO_POINTER
-    private var padDownX = 0f
-    private var padDownY = 0f
-    private var padLastX = 0f
-    private var padLastY = 0f
-    private var padMoved = false
-
     private var secondaryId = NO_POINTER
     private var secondaryX = 0f
     private var secondaryY = 0f
@@ -143,8 +136,8 @@ object GameInput {
     }
 
     /**
-     * Clears per-game input state, including every held key and button bookkeeping and the touch routing. Keys are
-     * not sent, so call [releaseHeld] first if the game is still running and they must be released.
+     * Clears per-game input state, including every held key and button bookkeeping and the touch routing. Keys are not
+     * sent, so call [releaseHeld] first if the game is still running and they must be released.
      */
     fun reset() {
         mainHandler.removeCallbacks(longPressRunnable)
@@ -155,8 +148,6 @@ object GameInput {
         primaryMoved = false
         leftHeld = false
         rightHeld = false
-        padId = NO_POINTER
-        padMoved = false
         secondaryId = NO_POINTER
         twoFingerMoved = false
         scrollRemainder = 0f
@@ -194,9 +185,9 @@ object GameInput {
     }
 
     /**
-     * Called from the JVM thread when Minecraft grabs or releases the cursor. A held button is released
-     * first, so Minecraft never sees a press from the old mode without its release. The touch controls are then
-     * told the context changed, so they stop holding keys that belong to the old mode.
+     * Called from the JVM thread when Minecraft grabs or releases the cursor. A held button is released first, so
+     * Minecraft never sees a press from the old mode without its release. The touch controls are then told the context
+     * changed, so they stop holding keys that belong to the old mode.
      */
     fun onGameGrabState(isGrabbing: Boolean) {
         mainHandler.post {
@@ -218,8 +209,8 @@ object GameInput {
     }
 
     /**
-     * Releases every button the fingers are holding and cancels any gesture in progress. Sends nothing
-     * unless GLFW input is ready, so it is safe to call during teardown. Main thread only.
+     * Releases every button the fingers are holding and cancels any gesture in progress. Sends nothing unless GLFW input
+     * is ready, so it is safe to call during teardown. Main thread only.
      */
     fun releaseHeld() {
         mainHandler.removeCallbacks(longPressRunnable)
@@ -228,9 +219,7 @@ object GameInput {
         rightHeld = false
         primaryId = NO_POINTER
         secondaryId = NO_POINTER
-        padId = NO_POINTER
         primaryMoved = false
-        padMoved = false
         twoFingerMoved = false
         ignoreUntilUp = false
     }
@@ -240,7 +229,6 @@ object GameInput {
         ignoreUntilUp = false
         primaryId = NO_POINTER
         secondaryId = NO_POINTER
-        padId = NO_POINTER
     }
 
     /** Handles one camera finger, as [TouchRouter] routes it. [viewX] and [viewY] are in view pixels. Main thread only. */
@@ -290,8 +278,8 @@ object GameInput {
     }
 
     /**
-     * Handles a key event. Returns true if it was consumed. While the game screen is shown every key is
-     * consumed, except the volume keys, so the launcher does not react to them.
+     * Handles a key event. Returns true if it was consumed. While the game screen is shown every key is consumed, except
+     * the volume keys, so the launcher does not react to them.
      */
     fun onKey(event: KeyEvent): Boolean {
         val code = event.keyCode
@@ -302,8 +290,8 @@ object GameInput {
         if (event.repeatCount != 0) return true
 
         if (!GameSurfaceBridge.inputReady) {
-            // Still loading: Back is the way out, as the Cancel button is. Once the game is running the surface
-            // may be briefly gone, and Back must not cancel anything then.
+            // Still loading: Back is the way out, as the Cancel button is. Once the game is running the surface may be
+            // briefly gone, and Back must not cancel anything then.
             if (code == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP && !GameSurfaceBridge.surfaceReady.value) {
                 GameSurfaceBridge.cancelLaunch()
             }
@@ -334,18 +322,6 @@ object GameInput {
     private fun pointerDown(id: Int, viewX: Float, viewY: Float, isMouse: Boolean, eventTime: Long) {
         if (ignoreUntilUp) return
 
-        if (!isMouse && primaryId == NO_POINTER && padId == NO_POINTER && cursorControl() &&
-            CursorPadGeometry.hit(viewX, viewY, CursorPad.state.value, coords.viewWidth, coords.viewHeight)
-        ) {
-            padId = id
-            padDownX = viewX
-            padDownY = viewY
-            padLastX = viewX
-            padLastY = viewY
-            padMoved = false
-            return
-        }
-
         val x = coords.viewToWindowX(viewX)
         val y = coords.viewToWindowY(viewY)
 
@@ -360,17 +336,21 @@ object GameInput {
             lastPrimaryY = y
             primaryMoved = false
             if (primaryIsMouse) {
-                // A mouse's primary button arrives through generic motion events, so the touch path
-                // only positions the cursor here.
+                // A mouse's primary button arrives through generic motion events, so the touch path only positions the
+                // cursor here.
                 if (!grabbed) moveCursor(x, y)
                 return
             }
-            if (cursorControl()) logMenuTouch(viewX, viewY, x, y)
-            // Absolute: the cursor moves under the finger. Touchpad mode and the grabbed cursor move it relatively.
-            if (!grabbed && !touchpadMode()) moveCursor(x, y)
-            // The left button is held while the finger is down, so a drag in a menu moves a slider.
-            press(BUTTON_LEFT)
-            if (!gesturesDisabled()) {
+            if (absoluteTouch()) {
+                // The cursor moves under the finger. The button is pressed only once the finger drags, or on a tap on release.
+                logMenuTouch(viewX, viewY, x, y)
+                moveCursor(x, y)
+            } else {
+                // Relative: the button is pressed on touch-down, as in the world, and held while the finger is down.
+                press(BUTTON_LEFT)
+            }
+            if (grabbed && !gesturesDisabled()) {
+                // Only the world has a long-press right-click. Menus do not, as in PojavLauncher.
                 mainHandler.postDelayed(longPressRunnable, LONG_PRESS_MS)
             }
             return
@@ -394,10 +374,6 @@ object GameInput {
     }
 
     private fun pointerMove(id: Int, viewX: Float, viewY: Float) {
-        if (id == padId) {
-            padMove(viewX, viewY)
-            return
-        }
         val x = coords.viewToWindowX(viewX)
         val y = coords.viewToWindowY(viewY)
         if (secondaryId != NO_POINTER && (id == primaryId || id == secondaryId)) {
@@ -419,32 +395,21 @@ object GameInput {
             primaryMoved = true
             mainHandler.removeCallbacks(longPressRunnable)
         }
-        // A mouse moves the cursor absolutely unless the cursor is grabbed. A finger is absolute in menus and relative
-        // in touchpad mode or when the cursor is grabbed.
+        // A mouse moves the cursor absolutely unless the cursor is grabbed. A finger is absolute in menus and relative in
+        // touchpad mode or when the cursor is grabbed.
         val relative = if (primaryIsMouse) grabbed else (grabbed || touchpadMode())
-        if (relative) addRelative((x - lastPrimaryX).toDouble(), (y - lastPrimaryY).toDouble())
-        else moveCursor(x, y)
+        if (relative) {
+            addRelative((x - lastPrimaryX).toDouble(), (y - lastPrimaryY).toDouble())
+        } else {
+            moveCursor(x, y)
+            // Past the slop, a menu drag starts: the left button goes down where the finger now is, so a slider drags.
+            if (primaryMoved && !leftHeld) press(BUTTON_LEFT)
+        }
         lastPrimaryX = x
         lastPrimaryY = y
     }
 
-    /** The cursor pad's finger: its drag moves the cursor by the same distance, in window pixels. */
-    private fun padMove(viewX: Float, viewY: Float) {
-        if (!padMoved && distance(viewX, viewY, padDownX, padDownY) > MOVE_SLOP_PX) padMoved = true
-        val dx = coords.viewDeltaToWindowX(viewX - padLastX)
-        val dy = coords.viewDeltaToWindowY(viewY - padLastY)
-        padLastX = viewX
-        padLastY = viewY
-        moveRelative(dx.toDouble(), dy.toDouble())
-    }
-
     private fun pointerUp(id: Int, viewX: Float, viewY: Float, eventTime: Long) {
-        if (id == padId) {
-            padId = NO_POINTER
-            // A tap on the pad clicks where the cursor is. A drag has only moved the cursor.
-            if (!padMoved) clickAtCursor()
-            return
-        }
         if (secondaryId != NO_POINTER && (id == primaryId || id == secondaryId)) {
             endTwoFingerGesture(eventTime)
             // Whichever finger remains is ignored until every finger is up.
@@ -461,7 +426,11 @@ object GameInput {
         if (primaryIsMouse) return
         val x = coords.viewToWindowX(viewX)
         val y = coords.viewToWindowY(viewY)
-        if (!grabbed && !touchpadMode()) moveCursor(x, y)
+        if (absoluteTouch()) {
+            moveCursor(x, y)
+            // A tap in a menu: the press never started, so it is a click at the cursor on release.
+            if (!leftHeld && !primaryMoved) clickAtCursor()
+        }
         if (leftHeld) press(BUTTON_LEFT, pressed = false)
     }
 
@@ -480,7 +449,7 @@ object GameInput {
             if (ticks != 0) {
                 scrollRemainder -= ticks * SCROLL_PX_PER_TICK
                 // Content follows the fingers: dragging down scrolls up, as in a touchscreen list.
-                // Sign to be confirmed on a device.
+                // The sign has not been confirmed on a device yet.
                 GLFW.sendScrollEvent(0.0, ticks.toDouble())
             }
         }
@@ -497,7 +466,9 @@ object GameInput {
         scrollRemainder = 0f
     }
 
+    /** Runs only in the world. Menus never right-click on a long press. */
     private fun onLongPress() {
+        if (!grabbed) return
         if (primaryId == NO_POINTER || primaryMoved || secondaryId != NO_POINTER || ignoreUntilUp) return
         if (primaryIsMouse || gesturesDisabled()) return
         // Left stays held, so a long press while mining does not stop the mining.
@@ -507,7 +478,7 @@ object GameInput {
 
     // ---- Sending -----------------------------------------------------------------------------------
 
-    /** Presses or releases a button for the fingers. The left and right buttons track their own state, so a release is never sent twice. */
+    /** Presses or releases a button for the fingers. Each button tracks its own state, so a release is never sent twice. */
     private fun press(button: Int, pressed: Boolean = true) {
         when (button) {
             BUTTON_LEFT -> {
@@ -538,13 +509,8 @@ object GameInput {
 
     private fun addRelative(dx: Double, dy: Double) {
         val sensitivity = GameInputSettings.sensitivity.toDouble()
-        moveRelative(dx * sensitivity, dy * sensitivity)
-    }
-
-    /** Moves the cursor by a distance in window pixels, without sensitivity. */
-    private fun moveRelative(dx: Double, dy: Double) {
-        cursorX += dx
-        cursorY += dy
+        cursorX += dx * sensitivity
+        cursorY += dy * sensitivity
         clampCursor()
         sendPosition()
     }
@@ -563,13 +529,13 @@ object GameInput {
         VirtualCursor.publish(coords.windowToViewX(cursorX), coords.windowToViewY(cursorY))
     }
 
-    /** True when the finger moves the drawn cursor: Minecraft is in a menu and the cursor is shown. */
-    private fun cursorControl(): Boolean = !grabbed && VirtualCursor.visible.value
+    /** True when a finger moves the cursor under itself: outside the world, and touchpad mode is off. */
+    private fun absoluteTouch(): Boolean = !grabbed && !touchpadMode()
 
     private fun touchpadMode(): Boolean = GameInputSettings.touchpadMode
     private fun gesturesDisabled(): Boolean = GameInputSettings.gesturesDisabled
 
-    /** Logs one menu touch with every coordinate in the chain, so a miss can be traced. */
+    /** Logs a menu touch with every coordinate in the chain, so a miss can be traced. */
     private fun logMenuTouch(viewX: Float, viewY: Float, windowX: Float, windowY: Float) {
         AppLog.write(
             "Menu touch: view (${viewX.toInt()}, ${viewY.toInt()}) -> window (${windowX.toInt()}, ${windowY.toInt()}), " +

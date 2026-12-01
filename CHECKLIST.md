@@ -93,12 +93,12 @@
 - [ ] Tested on a phone: layouts survive an app restart and screen rotation
 - [ ] Not yet built: keyboard (IME) button, GUI toggle, mouse passthrough
 - [x] Visible cursor in menus, turned on and off by the Cursor on/off button, which sits at the top right (with the game menu gear)
-- [x] Menu touches are absolute: the cursor moves under the finger, the left button is held while the finger is down, so sliders drag; a tap clicks where the finger is
-- [x] Floating cursor pad: drag moves the cursor by the same distance, a tap clicks at the cursor; place, size and opacity are saved; size, opacity and reset in the layout editor's Cursor pad dialog (unit tests in CursorPadTest)
+- [x] Menu touches follow PojavLauncher: the cursor moves under the finger on touch-down with no press; a drag past 16 px presses the left button; a tap clicks at the cursor on release; no long-press right-click in menus
+- [x] Cursor pad removed (it was not the fix for cursor accuracy)
 - [x] Coordinates: one mapping (GameCoordinates, unit tests in GameCoordinatesTest) for touches, GLFW and the drawn arrow; the arrow is drawn in view pixels (it was in window pixels, which drew it wrong below 100% render scale)
 - [x] Logging: menu touches and clicks record view and window coordinates and both sizes
 - [x] Extra one-click (Click) button removed; left click by tap is unchanged
-- [ ] Tested on a phone: cursor follows the finger at all four corners and the centre, taps activate Minecraft buttons, sliders and dropdowns respond, the cursor pad drags and persists
+- [ ] Tested on a phone: cursor follows the finger at all four corners and the centre, taps activate Minecraft buttons, sliders and dropdowns respond, no right-click appears on a long press in menus
 - [x] Control layout can be edited from Void's Settings without launching the game
 - [x] Resolution scale is applied: the render buffer is scaled, and touch coordinates convert from view to window pixels (unit tests in GameSurfaceSizeTest)
 - [x] Launch log records the view size, render buffer size and scale

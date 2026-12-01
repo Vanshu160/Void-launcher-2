@@ -3,8 +3,7 @@ package com.voidlauncher.app.data.launch
 /**
  * The one mapping between the two pixel spaces on the game screen.
  *
- * - View pixels: the size of the TextureView. Touch events and the Compose overlays (the cursor arrow and the cursor pad)
- *   use these.
+ * - View pixels: the size of the TextureView. Touch events and the Compose cursor arrow use these.
  * - Window pixels: the size GLFW reports for the game window. On Android that is the render buffer, and the native side
  *   reports the framebuffer as the same size. Minecraft and GLFW's cursor use these.
  *
