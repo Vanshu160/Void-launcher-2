@@ -43,7 +43,7 @@ jobs:
 
       - name: Build Rust shared library
         working-directory: native/void-renderer
-        run: cargo build --locked --release --target aarch64-linux-android
+        run: cargo build --release --target aarch64-linux-android
 
       - name: Verify ELF architecture
         run: |
