@@ -1,0 +1,60 @@
+name: Void Rust Renderer (experimental)
+
+on:
+  push:
+    branches: [feature/void-rust-vulkan]
+    paths:
+      - "native/void-renderer/**"
+      - ".github/workflows/void-renderer-rust.yml"
+  pull_request:
+    paths:
+      - "native/void-renderer/**"
+      - ".github/workflows/void-renderer-rust.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android-arm64:
+    name: Build Rust Vulkan probe (Android ARM64)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup target add aarch64-linux-android
+
+      - name: Install Android NDK
+        uses: nttld/setup-ndk@v1
+        with:
+          ndk-version: r29
+          add-to-path: false
+
+      - name: Configure Android linker
+        shell: bash
+        run: |
+          NDK_BIN="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$NDK_BIN/aarch64-linux-android35-clang" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$ANDROID_NDK_HOME" >> "$GITHUB_ENV"
+
+      - name: Build Rust shared library
+        working-directory: native/void-renderer
+        run: cargo build --locked --release --target aarch64-linux-android
+
+      - name: Verify ELF architecture
+        run: |
+          LIB=native/void-renderer/target/aarch64-linux-android/release/libvoid_renderer.so
+          file "$LIB"
+          readelf -h "$LIB" | grep -E "Class:|Machine:"
+
+      - name: Upload experimental native library
+        uses: actions/upload-artifact@v7
+        with:
+          name: void-rust-renderer-arm64-experimental
+          path: native/void-renderer/target/aarch64-linux-android/release/libvoid_renderer.so
+          if-no-files-found: error
+          retention-days: 30
