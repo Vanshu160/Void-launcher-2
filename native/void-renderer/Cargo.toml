@@ -1,0 +1,12 @@
+[package]
+name = "void-renderer"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[lib]
+name = "void_renderer"
+crate-type = ["cdylib"]
+
+[dependencies]
+ash = { version = "0.38", default-features = false, features = ["loaded"] }
